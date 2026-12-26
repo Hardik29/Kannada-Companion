@@ -1,11 +1,11 @@
 import express from 'express';
 import multer from 'multer';
-import { z } from 'zod';
 import { existsSync } from 'node:fs';
-import { SaarasSpeechService } from './speechService.js';
-import { MayuraTranslationService } from './translationService.js';
-import { BulbulVoiceService } from './voiceService.js';
-import { SarvamError } from './sarvam.js';
+import { z } from 'zod';
+import { SaarasSpeechService } from './server/speechService.js';
+import { MayuraTranslationService } from './server/translationService.js';
+import { BulbulVoiceService } from './server/voiceService.js';
+import { SarvamError } from './server/sarvam.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
@@ -23,7 +23,9 @@ app.get('/api/status', (_req, res) => res.json({ mode: process.env.SARVAM_API_KE
 app.post('/api/speech/transcribe', upload.single('audio'), async (req, res, next) => {
   try {
     if (!req.file) { res.status(400).json({ error: 'An audio recording is required.' }); return; }
-    const transcript = await speech.transcribe(req.file.buffer, req.file.originalname || 'recording.webm', req.file.mimetype || 'audio/webm');
+    const language = z.enum(['kn-IN', 'hi-IN']).safeParse(req.body.language_code || 'kn-IN');
+    if (!language.success) { res.status(400).json({ error: 'Choose Kannada or Hindi speech input.' }); return; }
+    const transcript = await speech.transcribe(req.file.buffer, req.file.originalname || 'recording.webm', req.file.mimetype || 'audio/webm', language.data);
     res.json({ transcript });
   } catch (error) { next(error); }
 });
@@ -57,3 +59,4 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 
 const port = Number(process.env.PORT || 3001);
 app.listen(port, () => console.info(`Kannada Companion API listening on :${port} (${process.env.SARVAM_API_KEY ? 'live' : 'demo'})`));
+export default app;

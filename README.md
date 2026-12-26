@@ -1,81 +1,55 @@
-# Kannada Companion
+# Kannada Companion for Android
 
-A mobile-first Progressive Web App for short, in-person Kannada ↔ Hindi conversations in Bengaluru. It records a clip, transcribes Kannada, translates it to Hindi, and lets you translate a Hindi reply back into Kannada and play it aloud.
+Kannada Companion is a native Android floating translator backed by a small Node.js API. The Android app shows a draggable overlay above other apps. It can listen in Kannada, accept typed or spoken Hindi replies, translate between the two languages, and play Kannada speech.
 
-## Repository structure
+## Project layout
 
-The repository started empty. The app is split into a React/TypeScript client under `src/` and an Express API under `server/`. The browser only calls the same-origin `/api` routes; Sarvam credentials and upstream requests stay on the Node server.
+- `android/` — native Android overlay app and build notes.
+- `server.ts` and `server/` — Express API used by Android. It keeps the Sarvam key on the server.
+- `.env.example` — server environment template.
 
-## Architecture
+## Sarvam services
 
-- `src/services/interfaces.ts` defines browser-independent speech recognition, translation, and text-to-speech interfaces.
-- `src/services/api.ts` contains HTTP implementations used by the UI.
-- `src/core/conversation.ts` contains pure conversation state helpers.
-- `server/speechService.ts` wraps Saaras speech-to-text.
-- `server/translationService.ts` wraps Mayura text translation.
-- `server/voiceService.ts` wraps Bulbul text-to-speech.
-- Conversation turns are kept in React memory only. No conversation text or API result is persisted or cached. Audio and text are sent to the server and forwarded to Sarvam for processing.
+- Saaras v4 transcribes clips up to 30 seconds in Kannada (`kn-IN`) or Hindi (`hi-IN`).
+- Mayura v1 translates Kannada ↔ Hindi in a conversational style.
+- Bulbul v3 generates Kannada speech with the Kannada-recommended `shubh` voice.
 
-## Sarvam API choices
+The API calls use the documented Sarvam endpoints: [Saaras](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api), [Mayura](https://docs.sarvam.ai/api/api-guides-tutorials/text-processing/translation), and [Bulbul](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api).
 
-The implementation follows Sarvam's current official API docs:
+## API setup
 
-- **Speech input:** `POST https://api.sarvam.ai/speech-to-text`, multipart `file`, `model=saaras:v4`, `mode=transcribe`, `language_code=kn-IN`. REST clips are limited to 30 seconds. Saaras `mode=translate` outputs English, so the app transcribes Kannada first, then calls Mayura for Hindi.
-- **Text translation:** `POST https://api.sarvam.ai/translate`, `model=mayura:v1`, modern-colloquial style and native output script. The app sends explicit `kn-IN → hi-IN` or `hi-IN → kn-IN` language codes. Mayura accepts up to 1,000 characters.
-- **Kannada voice:** `POST https://api.sarvam.ai/text-to-speech`, `model=bulbul:v3`, `language_code=kn-IN`, `speaker=shubh`, MP3 output. The official voice catalog recommends Shubh for Kannada. The response's base64 audio is returned to the browser for playback.
-
-Sarvam documents: [Saaras REST](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api), [Mayura translation](https://docs.sarvam.ai/api/api-guides-tutorials/text-processing/translation), [Bulbul REST](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api), and [speaker recommendations](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/how-to/change-the-speaker-voice).
-
-## Setup
-
-Requirements: Node.js 20.19+ or 22.12+ and npm.
-
-```sh
-npm install
-```
-
-Copy `.env.example` to `.env` and set the API key on the **server only**:
+Install Node.js 20.19+ or 22.12+ and npm. Copy `.env.example` to `.env` and set:
 
 ```dotenv
 SARVAM_API_KEY=your_sarvam_subscription_key
 PORT=3001
 ```
 
-Do not prefix the key with `VITE_`; Vite variables are public to the browser bundle. If `SARVAM_API_KEY` is not present, the app displays **Demo mode**. Demo mode can load one clearly labelled local sample conversation; it does not fabricate results or claim live translation.
+Keep the key in the server environment. Never put it in Android resources or source code.
 
-## Run locally
+Run the API locally:
 
 ```sh
+npm install
 npm run dev
 ```
 
-Vite serves the client at `http://localhost:5173` and proxies `/api` requests to Express on port 3001. Microphone access is available on localhost or an HTTPS deployment. The browser asks for permission only after Listen is tapped. If permission was denied, allow the microphone in the site's browser permissions and retry.
-
-## Checks
-
-```sh
-npm test
-npm run lint
-npm run build
-```
-
-## Build and deploy
+Build and start the API:
 
 ```sh
 npm run build
-npm run build:server
+npm start
 ```
 
-Deploy the Vite `dist/` static assets and Node `dist-server/` API on a host that supports Node and server environment variables. Route `/api/*` to the Node process and serve the SPA from the same origin. Set `SARVAM_API_KEY` and `PORT` in the hosting provider's secret/environment settings. The generated service worker caches static assets only; API routes are excluded.
+The Express entry point is root-level `server.ts`, which Vercel can detect as an Express app. For Vercel, deploy this repository and add `SARVAM_API_KEY` in the project's Environment Variables for Production and Preview. The Android app needs the deployed HTTPS origin, such as `https://your-project.vercel.app`.
 
-## PWA and browser limitations
+## Android setup
 
-The Vite PWA plugin generates an installable manifest and service worker. An SVG icon is included as an `any maskable` icon; some older install surfaces may prefer PNG icons. The offline fallback explains that translation needs a connection. Browsers vary in supported recording MIME types, microphone permission prompts, and audio autoplay behavior. Audio includes native controls if autoplay is blocked. Saaras REST accepts short recordings up to 30 seconds; this MVP records one clip and does not provide partial live captions.
+See [android/README.md](android/README.md). The app requires Android SDK 36, JDK 17, and Gradle 9.6.0. On first launch, Android asks the user for display-over-other-apps and microphone permissions. The floating service starts from the visible setup activity and shows an ongoing notification.
 
-## Testing status
+## Limitations
 
-Conversation state helpers have unit tests. The API adapters surface network and provider errors in the UI. The full live Sarvam flow requires a valid key and was not exercisable without credentials; permission denial, responsive behavior, and PWA installation need browser/device checks in the deployment environment.
-
-## Future Android floating overlay
-
-The web app deliberately does not implement a floating overlay. A future Android companion can reuse the translation/conversation contracts while implementing audio capture, playback, overlay permissions, and Android foreground-service lifecycle in native Android modules.
+- Microphone clips are capped at 30 seconds.
+- The Android companion requires an HTTPS Node API URL.
+- Overlay placement, battery management, and microphone behavior vary by Android version and manufacturer; validate on a physical device.
+- This workspace has no Java, Gradle, Android SDK, emulator, or connected device, so an APK build and device run have not been verified here.
